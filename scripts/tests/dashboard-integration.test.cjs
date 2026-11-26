@@ -59,11 +59,15 @@ async function waitForServer(timeoutMs = 15000) {
     throw new Error('server 未在超时内就绪')
 }
 
+// 动态日期种子: accountLogDates 会清理 7 天前的日志, 写死日期会在 9 天后过期失败
+const SEED_DATE = new Date().toISOString().slice(0, 10)
+
 test.before(async () => {
     // 种子日志文件（供 account-log-dates 读取）
     fs.mkdirSync(LOGS_DIR, { recursive: true })
+    // 动态日期: accountLogDates 会清理 7 天前的日志, 写死日期会在 9 天后过期失败
     fs.writeFileSync(
-        path.join(LOGS_DIR, '2026-11-17.log'),
+        path.join(LOGS_DIR, SEED_DATE + '.log'),
         '[18:00:00.000] [MAIN] [INFO] [RUN-START] integration-seed\n'
     )
     // 种子动态账号文件（accounts-manage 数据源）
@@ -167,7 +171,7 @@ test('accounts-manage: 新增动态账号落盘 EXTRA_ACCOUNTS_FILE', async () =
 test('account-log-dates 读取种子日志', async () => {
     const r = await get('/api/account-log-dates')
     assert.equal(r.status, 200)
-    assert.ok(JSON.parse(r.body).dates.includes('2026-11-17'))
+    assert.ok(JSON.parse(r.body).dates.includes(SEED_DATE))
 })
 
 test('代理端点在容器 API 死亡时优雅降级（不崩溃、可解析响应）', async () => {

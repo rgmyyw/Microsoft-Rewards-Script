@@ -4062,8 +4062,10 @@ function renderRunPool(run) {
       doneRows.push('<span style="color:#888">✓ ' + esc(a.email) + (a.gained != null ? ' <b style="color:#0a7d4e">+' + fmtNum(a.gained) + '</b>' : '') + '</span>');
     } else if (a.done && a.status === 'partial') {
       // 部分完成: 主任务大多成功, 个别任务不适用——灰色弱化, 不红字吓人
-      var perr = esc(String(a.error || '').replace(/Punchcard child: step incomplete;?\s*/g, '').slice(0, 40));
-      partRows.push('<span style="color:#9aa">◐ ' + esc(a.email) + (perr ? ' · 个别任务未完成: ' + perr : ' · 个别任务未适用') + '</span>');
+      var praw = String(a.error || '').replace(/Punchcard child: step incomplete;?\s*/g, '')
+      // 同类任务性失败翻译成中文(Visual Search 活动在 cn 地区页面不存在)
+      praw = praw.replace(/Visual Search: Offer activation could not (?:be )?verified\.?/gi, '视觉搜索活动在当前地区不可用')
+      partRows.push({ email: a.email, err: esc(praw.slice(0, 60)) });
     } else if (a.done) {
       var ferr = String(a.error || '').replace(/Punchcard child: step incomplete;?\s*/g, '打卡子任务未确认 ').slice(0, 50);
       failRows.push('<span style="color:#c0392b">✗ ' + esc(a.email) + (ferr ? ' · ' + esc(ferr) : '') + '</span>');
@@ -4085,8 +4087,22 @@ function renderRunPool(run) {
   }
   // ---- 失败 / 部分完成 / 队列池 / 已完成 分区 + 添加芯片 ----
   var poolHtml = '';
+  // 部分完成按相同原因聚合(同一天全账号遇到同一任务性失败时只占一行)
   if (partRows.length) {
-    poolHtml += '<div style="margin-bottom:8px"><div style="color:#9aa;font-size:12px;margin-bottom:3px">◐ 部分完成（' + partRows.length + '，主任务已跑，个别任务不适用）</div>' + partRows.join('<br>') + '</div>';
+    var byErr = {};
+    var order = [];
+    for (var pr = 0; pr < partRows.length; pr++) {
+      var row = partRows[pr];
+      if (!byErr[row.err]) { byErr[row.err] = []; order.push(row.err); }
+      byErr[row.err].push(row.email);
+    }
+    for (var oi = 0; oi < order.length; oi++) {
+      var errKey = order[oi];
+      var emails = byErr[errKey];
+      var names = emails.map(function (e2) { return esc(e2.split('@')[0]); }).join('、');
+      poolHtml += '<div style="margin-bottom:8px"><div style="color:#9aa;font-size:12px;margin-bottom:3px">◐ 部分完成（' + emails.length + '，主任务已跑）</div>' +
+        '<span style="color:#9aa">' + names + '</span><br><span style="color:#9aa">' + errKey + '</span></div>';
+    }
   }
   if (pendRows.length) {
     poolHtml += '<div style="border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-bottom:8px"><div style="color:#666;font-size:12px;margin-bottom:3px">📋 队列池（' + pendRows.length + '，执行顺序随机）</div>' + pendRows.join('<br>') + '</div>';
