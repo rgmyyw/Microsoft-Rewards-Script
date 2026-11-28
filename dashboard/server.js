@@ -341,6 +341,9 @@ function cardMd(icon, heading, fields) {
     return `### ${icon} ${heading}\n\n${body}`
 }
 
+// 账号权益/任务性文本: 是账号状态不是故障, 不进红色徽章与失败计数
+const ENTITLEMENT_NOISE_RE = /Mobile search quota: quota unavailable|Bonus point claim: claimable bonus unknown|App data: app data unavailable|Visual Search: Offer activation could not|Punchcard child: step incomplete|No points were earned for the last read/i
+
 function pushForEntry(rawEntry) {
   try {
     pushForEntryInner(rawEntry)
@@ -623,11 +626,8 @@ function recordEntry(entry) {
             // 账号权益/任务性文本(配额未开通/活动不存在)是状态不是错误, 不翻转账号健康度
             const ENTITLEMENT_RE = /Mobile search quota: quota unavailable|Bonus point claim: claimable bonus unknown|App data: app data unavailable|Visual Search: Offer activation could not|Punchcard child: step incomplete|No points were earned for the last read/i
             if (email && email.indexOf('@') > 0 && ENTITLEMENT_RE.test(message)) {
-                const a0 = ensureAccount(email)
-                if (a0.lastStatus === 'success' || a0.lastStatus === 'running') {
-                    a0.lastError = null
-                    return
-                }
+                ensureAccount(email).lastError = null
+                return
             }
             if (email && email.indexOf('@') > 0) {
                 const a = ensureAccount(email)
@@ -2638,7 +2638,7 @@ const server = http.createServer(async (req, res) => {
                     validity: st.validity || null,
                     liveCollected: points && points.running && live.collected != null ? live.collected : null,
                     status: mapStatus(st, live, runningNow),
-                    lastError: st.lastError || live.error || null,
+                    lastError: st.lastError || (live.error && ENTITLEMENT_NOISE_RE.test(live.error) ? null : live.error) || null,
                     lastRunTs: st.lastRunTs || null,
                     market: marketByEmail[email] || null,
                     quarantine: st.quarantine || null,
