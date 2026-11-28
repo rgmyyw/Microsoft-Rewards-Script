@@ -2940,10 +2940,17 @@ const server = http.createServer(async (req, res) => {
                 const logFile = path.basename(date + '.log')
                 const file = path.join(SCRIPT_LOGS_DIR, logFile)
                 if (fs.existsSync(file)) {
+                    // v5 日志行 user 字段是完整邮箱 [tag@domain]；同时兼容 v4 前缀形态 [tag]
+                    const marker = '[' + tag
                     lines = fs
                         .readFileSync(file, 'utf8')
                         .split('\n')
-                        .filter(l => l.indexOf('[' + tag + ']') >= 0)
+                        .filter(l => {
+                            const i = l.indexOf(marker)
+                            if (i < 0) return false
+                            const next = l[i + marker.length]
+                            return next === '@' || next === ']'
+                        })
                         .map(l => (l.length > 600 ? l.slice(0, 600) + '…' : l))
                     if (lines.length > 1000) lines = lines.slice(-1000)
                 }
