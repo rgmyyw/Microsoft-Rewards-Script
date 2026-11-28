@@ -4097,6 +4097,7 @@ function renderRunPool(run) {
       praw = praw.replace(/Mobile search quota: quota unavailable;?\s*/gi, '手机搜索配额不可用; ')
       praw = praw.replace(/Bonus point claim: claimable bonus unknown;?\s*/gi, '可领取奖励未知; ')
       praw = praw.replace(/App data: app data unavailable;?\s*/gi, 'App 数据不可用; ')
+      praw = praw.replace(/Read to Earn: No points were earned for[^;|]*/gi, '读赚未产出积分（已验证跳过）')
       // 去重(补跑两轮采集会拼接重复段)并截断
       var segs = praw.split('; ').map(function (s) { return s.trim().replace(/;$/, '') }).filter(Boolean)
       var uniq = []
