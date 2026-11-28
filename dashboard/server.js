@@ -418,6 +418,12 @@ function pushForEntryInner(rawEntry) {
     } else if ((/ERROR/.test(title) || level === 'error') && ev.error.enabled) {
         // 停止批次引发的次生失败(用户主动停止/中断)不推送
         if (/Run cancelled| Run interrupted|cancellation/i.test(message)) return
+        // 网络层瞬时错误: 兜底补跑会自动重试失败账号, 不推错误打扰(补跑仍失败的账号
+        // 会在批次结束的 RUN-END 推送里体现)。特征: chrome 网络错误码/TLS/连接层/超时
+        if (
+            /net::ERR_(HTTP2_PROTOCOL_ERROR|CONNECTION_CLOSED|CONNECTION_RESET|CONNECTION_REFUSED|TIMED_OUT|INTERNET_DISCONNECTED|NAME_NOT_RESOLVED)/i.test(message) ||
+            /tls handshake|Request deadline exceeded|Failed to connect to the server|In-page fetch failed|ECONNRESET|ECONNREFUSED/i.test(message)
+        ) return
         key = 'error'
         fields = [
             (email ? `👤 账号: **${email}**` : null),
