@@ -350,6 +350,8 @@ function pushForEntry(rawEntry) {
   }
 }
 function pushForEntryInner(rawEntry) {
+    // DEBUG 级是状态机中间态日志, 不是错误——推出去全是误报
+    if ((rawEntry && String(rawEntry.level || '').toLowerCase()) === 'debug') return
     // SSE 带 replay=200 重连: 重启/断线会把旧事件当新事件再推一遍(曾把 8 小时前的
     // 旧错误推给用户)。只推送本进程启动之后产生的事件; replay 仅用于重建状态
     const ts = Date.parse(rawEntry && rawEntry.ts)
@@ -434,6 +436,11 @@ function pushForEntryInner(rawEntry) {
         icon = '❌'
     } else if ((/LOGIN/.test(title) && /fail|失败|denied|error/i.test(message)) || /BOT-WARNING/.test(title)) {
         if (ev.loginFail.enabled) {
+            // 网络层瞬时错误与 error 分支同样抑制(兜底补跑自动重试), 风控信号保留
+            if (
+                /net::ERR_(HTTP2_PROTOCOL_ERROR|CONNECTION_CLOSED|CONNECTION_RESET|CONNECTION_REFUSED|TIMED_OUT|INTERNET_DISCONNECTED|NAME_NOT_RESOLVED)/i.test(message) ||
+                /tls handshake|Request deadline exceeded|Failed to connect to the server|In-page fetch failed|ECONNRESET|ECONNREFUSED/i.test(message)
+            ) return
             key = 'loginFail'
             fields = [(email ? `👤 账号: **${email}**` : null), '⚠️ ' + message.slice(0, 800)]
             heading = '登录/风控异常'
