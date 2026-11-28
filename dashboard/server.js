@@ -4069,8 +4069,16 @@ function renderRunPool(run) {
     } else if (a.done && a.status === 'partial') {
       // 部分完成: 主任务大多成功, 个别任务不适用——灰色弱化, 不红字吓人
       var praw = String(a.error || '').replace(/Punchcard child: step incomplete;?\s*/g, '')
-      // 同类任务性失败翻译成中文(Visual Search 活动在 cn 地区页面不存在)
+      // 任务性失败翻译成中文(cn 地区不存在/账号权益未开通的任务)
       praw = praw.replace(/Visual Search: Offer activation could not (?:be )?verified\.?/gi, '视觉搜索活动在当前地区不可用')
+      praw = praw.replace(/Mobile search quota: quota unavailable;?\s*/gi, '手机搜索配额不可用; ')
+      praw = praw.replace(/Bonus point claim: claimable bonus unknown;?\s*/gi, '可领取奖励未知; ')
+      praw = praw.replace(/App data: app data unavailable;?\s*/gi, 'App 数据不可用; ')
+      // 去重(补跑两轮采集会拼接重复段)并截断
+      var segs = praw.split('; ').map(function (s) { return s.trim().replace(/;$/, '') }).filter(Boolean)
+      var uniq = []
+      for (var pi = 0; pi < segs.length; pi++) if (uniq.indexOf(segs[pi]) < 0) uniq.push(segs[pi])
+      praw = uniq.join('; ')
       partRows.push({ email: a.email, err: esc(praw.slice(0, 60)) });
     } else if (a.done) {
       var ferr = String(a.error || '').replace(/Punchcard child: step incomplete;?\s*/g, '打卡子任务未确认 ').slice(0, 50);
