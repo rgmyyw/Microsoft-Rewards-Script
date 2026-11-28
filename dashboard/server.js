@@ -423,7 +423,7 @@ function pushForEntryInner(rawEntry) {
         // 网络层瞬时错误: 兜底补跑会自动重试失败账号, 不推错误打扰(补跑仍失败的账号
         // 会在批次结束的 RUN-END 推送里体现)。特征: chrome 网络错误码/TLS/连接层/超时
         if (
-            /net::ERR_(HTTP2_PROTOCOL_ERROR|CONNECTION_CLOSED|CONNECTION_RESET|CONNECTION_REFUSED|TIMED_OUT|INTERNET_DISCONNECTED|NAME_NOT_RESOLVED)/i.test(message) ||
+            /net::ERR_(HTTP2_PROTOCOL_ERROR|CONNECTION_CLOSED|CONNECTION_RESET|CONNECTION_REFUSED|TIMED_OUT|INTERNET_DISCONNECTED|NAME_NOT_RESOLVED|ABORTED)/i.test(message) || /chrome-error:\/\/chromewebdata|is interrupted by another navigation/i.test(message) ||
             /tls handshake|Request deadline exceeded|Failed to connect to the server|In-page fetch failed|ECONNRESET|ECONNREFUSED/i.test(message)
         ) return
         key = 'error'
@@ -438,7 +438,7 @@ function pushForEntryInner(rawEntry) {
         if (ev.loginFail.enabled) {
             // 网络层瞬时错误与 error 分支同样抑制(兜底补跑自动重试), 风控信号保留
             if (
-                /net::ERR_(HTTP2_PROTOCOL_ERROR|CONNECTION_CLOSED|CONNECTION_RESET|CONNECTION_REFUSED|TIMED_OUT|INTERNET_DISCONNECTED|NAME_NOT_RESOLVED)/i.test(message) ||
+                /net::ERR_(HTTP2_PROTOCOL_ERROR|CONNECTION_CLOSED|CONNECTION_RESET|CONNECTION_REFUSED|TIMED_OUT|INTERNET_DISCONNECTED|NAME_NOT_RESOLVED|ABORTED)/i.test(message) || /chrome-error:\/\/chromewebdata|is interrupted by another navigation/i.test(message) ||
                 /tls handshake|Request deadline exceeded|Failed to connect to the server|In-page fetch failed|ECONNRESET|ECONNREFUSED/i.test(message)
             ) return
             key = 'loginFail'
@@ -620,6 +620,15 @@ function recordEntry(entry) {
         // 错误事件: 关联到具体账号则标记失败并记录原因(不动余额)
         if (title.indexOf('RUN') < 0) {
             const email = extractEmail(message, entry.user)
+            // 账号权益/任务性文本(配额未开通/活动不存在)是状态不是错误, 不翻转账号健康度
+            const ENTITLEMENT_RE = /Mobile search quota: quota unavailable|Bonus point claim: claimable bonus unknown|App data: app data unavailable|Visual Search: Offer activation could not|Punchcard child: step incomplete|No points were earned for the last read/i
+            if (email && email.indexOf('@') > 0 && ENTITLEMENT_RE.test(message)) {
+                const a0 = ensureAccount(email)
+                if (a0.lastStatus === 'success' || a0.lastStatus === 'running') {
+                    a0.lastError = null
+                    return
+                }
+            }
             if (email && email.indexOf('@') > 0) {
                 const a = ensureAccount(email)
                 a.lastStatus = 'failed'
@@ -4049,19 +4058,19 @@ function renderRunCard(run, d) {
   var actLine = '';
   if (run.curActivity) {
     var actMin = run.curActivityTs ? Math.max(0, Math.round((now - run.curActivityTs) / 60000)) : 0;
-    actLine = '<div style="color:#666;font-size:12px;margin-top:2px">🔨 当前任务: ' + esc(actZh(run.curActivity)) +
+    actLine = '<div style="color:var(--muted);font-size:12px;margin-top:2px">🔨 当前任务: ' + esc(actZh(run.curActivity)) +
       (actMin > 0 ? '（已 ' + actMin + ' 分钟）' : '') + '</div>';
   }
   var etaLine = '';
   if (d && d.eta && d.eta.meanMin && mins != null) {
     var remain = Math.max(1, d.eta.meanMin - mins);
-    etaLine = '<div style="color:#666;font-size:12px;margin-top:2px">⏳ 预计剩余 ~' + remain + ' 分钟（均值 ' + d.eta.meanMin + ' 分/账号）</div>';
+    etaLine = '<div style="color:var(--muted);font-size:12px;margin-top:2px">⏳ 预计剩余 ~' + remain + ' 分钟（均值 ' + d.eta.meanMin + ' 分/账号）</div>';
   }
-  el.innerHTML = '<div style="border:1px solid #d9ead9;background:#f4fbf6;border-radius:8px;padding:8px 10px">' +
-    '<div style="font-weight:600;color:#0a7d4e">▶ ' + esc(curEmail) +
+  el.innerHTML = '<div style="border:1px solid var(--ok-dim);background:var(--ok-dim);border-radius:8px;padding:8px 10px">' +
+    '<div style="font-weight:600;color:var(--ok)">▶ ' + esc(curEmail) +
     ' <span style="font-weight:400;color:#888;font-size:12px">正在跑' + (mins != null ? ' · 已 ' + mins + ' 分钟' : '') + '</span></div>' +
     actLine + etaLine +
-    '<div style="margin-top:2px">💰 本次已获得: <b style="color:#0a7d4e">+' + (gained != null ? fmtNum(gained) : '-') + '</b> 分' +
+    '<div style="margin-top:2px">💰 本次已获得: <b style="color:var(--ok)">+' + (gained != null ? fmtNum(gained) : '-') + '</b> 分' +
     (run.curBalance != null ? ' · 🏦 余额 ' + fmtNum(run.curBalance) : '') + '</div></div>';
 }
 function renderRunPool(run) {
@@ -4079,7 +4088,7 @@ function renderRunPool(run) {
     // 正在跑的账号(含兜底补跑重跑)只由上方卡片表达, 不再重复进入下方分区
     if (curEmail === a.email) continue;
     if (a.done && a.success) {
-      doneRows.push('<span style="color:#888">✓ ' + esc(a.email) + (a.gained != null ? ' <b style="color:#0a7d4e">+' + fmtNum(a.gained) + '</b>' : '') + '</span>');
+      doneRows.push('<span style="color:var(--muted)">✓ ' + esc(a.email) + (a.gained != null ? ' <b style="color:var(--ok)">+' + fmtNum(a.gained) + '</b>' : '') + '</span>');
     } else if (a.done && a.status === 'partial') {
       // 部分完成: 主任务大多成功, 个别任务不适用——灰色弱化, 不红字吓人
       var praw = String(a.error || '').replace(/Punchcard child: step incomplete;?\s*/g, '')
@@ -4096,7 +4105,7 @@ function renderRunPool(run) {
       partRows.push({ email: a.email, err: esc(praw.slice(0, 60)) });
     } else if (a.done) {
       var ferr = String(a.error || '').replace(/Punchcard child: step incomplete;?\s*/g, '打卡子任务未确认 ').slice(0, 50);
-      failRows.push('<span style="color:#c0392b">✗ ' + esc(a.email) + (ferr ? ' · ' + esc(ferr) : '') + '</span>');
+      failRows.push('<span style="color:var(--err)">✗ ' + esc(a.email) + (ferr ? ' · ' + esc(ferr) : '') + '</span>');
     }
   }
   var skipped = runPoolCache.skipEmails || [];
@@ -4110,8 +4119,8 @@ function renderRunPool(run) {
     if (seen[em]) continue;
     // 已移除: 从池消失, 可在下方"添加"区点 + 加回
     if (skipped.indexOf(em) >= 0) continue;
-    pendRows.push('<span>' + esc(em) +
-      ' <button style="font-size:11px;padding:0 6px;cursor:pointer;border:1px solid #ddd;border-radius:4px;background:#fff;color:#c0392b" onclick="poolSkip(&quot;' + esc(em) + '&quot;)">移除</button></span>');
+    pendRows.push('<span style="color:var(--text)">' + esc(em) +
+      ' <button style="font-size:11px;padding:0 6px;cursor:pointer;border:1px solid var(--border);border-radius:4px;background:var(--card);color:var(--err)" onclick="poolSkip(&quot;' + esc(em) + '&quot;)">移除</button></span>');
   }
   // ---- 失败 / 部分完成 / 队列池 / 已完成 分区 + 添加芯片 ----
   var poolHtml = '';
@@ -4128,15 +4137,15 @@ function renderRunPool(run) {
       var errKey = order[oi];
       var emails = byErr[errKey];
       var names = emails.map(function (e2) { return esc(e2.split('@')[0]); }).join('、');
-      poolHtml += '<div style="margin-bottom:8px"><div style="color:#9aa;font-size:12px;margin-bottom:3px">◐ 部分完成（' + emails.length + '，主任务已跑）</div>' +
+      poolHtml += '<div style="margin-bottom:8px"><div style="color:var(--muted);font-size:12px;margin-bottom:3px">◐ 部分完成（' + emails.length + '，主任务已跑）</div>' +
         '<span style="color:#9aa">' + names + '</span><br><span style="color:#9aa">' + errKey + '</span></div>';
     }
   }
   if (pendRows.length) {
-    poolHtml += '<div style="border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-bottom:8px"><div style="color:#666;font-size:12px;margin-bottom:3px">📋 队列池（' + pendRows.length + '，执行顺序随机）</div>' + pendRows.join('<br>') + '</div>';
+    poolHtml += '<div style="border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-bottom:8px"><div style="color:var(--muted);font-size:12px;margin-bottom:3px">📋 队列池（' + pendRows.length + '，执行顺序随机）</div>' + pendRows.join('<br>') + '</div>';
   }
   if (failRows.length) {
-    poolHtml += '<div style="margin-bottom:8px"><div style="color:#c0392b;font-size:12px;margin-bottom:3px">❌ 失败（' + failRows.length + '，可能已进入兜底补跑）</div>' + failRows.join('<br>') + '</div>';
+    poolHtml += '<div style="margin-bottom:8px"><div style="color:var(--err);font-size:12px;margin-bottom:3px">❌ 失败（' + failRows.length + '，可能已进入兜底补跑）</div>' + failRows.join('<br>') + '</div>';
   }
   // ---- 添加: 不在本轮池的账号(含刚被移除的)都出芯片, 点击即加回 ----
   var inBatch = {};
@@ -4148,12 +4157,12 @@ function renderRunPool(run) {
   }
   if (addable.length) {
     var chips = addable.map(function (e2) {
-      return '<button style="font-size:12px;padding:1px 8px;margin:1px 2px;cursor:pointer;border:1px solid #cde;border-radius:10px;background:#f4f9ff;color:#1a5fb4" onclick="poolAdd(&quot;' + esc(e2) + '&quot;, this)">➕ ' + esc(e2) + '</button>';
+      return '<button style="font-size:12px;padding:1px 8px;margin:1px 2px;cursor:pointer;border:1px solid var(--acc-dim);border-radius:10px;background:var(--acc-dim);color:var(--acc)" onclick="poolAdd(&quot;' + esc(e2) + '&quot;, this)">➕ ' + esc(e2) + '</button>';
     }).join(' ');
-    poolHtml += '<div style="margin-bottom:8px"><div style="color:#666;font-size:12px;margin-bottom:3px">➕ 添加账号（点击加入本轮）</div>' + chips + '</div>';
+    poolHtml += '<div style="margin-bottom:8px"><div style="color:var(--muted);font-size:12px;margin-bottom:3px">➕ 添加账号（点击加入本轮）</div>' + chips + '</div>';
   }
   if (doneRows.length) {
-    poolHtml += '<div><div style="color:#666;font-size:12px;margin-bottom:3px">✅ 已完成（' + doneRows.length + '）</div>' + doneRows.join('<br>') + '</div>';
+    poolHtml += '<div><div style="color:var(--muted);font-size:12px;margin-bottom:3px">✅ 已完成（' + doneRows.length + '）</div>' + doneRows.join('<br>') + '</div>';
   }
   el.innerHTML = poolHtml || '<div style="color:#999;font-size:12px">队列池为空（全部账号已完成）</div>';
   refreshRunPool(run);
