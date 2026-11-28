@@ -671,6 +671,7 @@ function handleFrame(frame) {
     }
 
     if (event === 'log') {
+        lastLogActivityTs = Date.now();
         // SSE 每次重连都会按 replay 参数整段重放最近事件(容器 API 行为): 按 id 跳过已消费的,
         // 否则 ACCOUNT-END 等被重复处理, 产生幻影运行记录/今日获得翻倍(2026-09-20 修复)。
         // logSeq 与容器同生命周期从 0 递增, 看板随容器启停, 内存水位即够, 无需持久化
@@ -682,6 +683,7 @@ function handleFrame(frame) {
         recordEntry(data)
         pushAccountLog(data)
     } else if (event === 'hello') {
+        lastLogActivityTs = Date.now()
         log('INFO', 'SSE 连接成功(hello 快照收到)')
     } else if (event === 'status') {
         // 状态变化, 页面通过轮询 /points 反映, 此处无需处理
@@ -689,6 +691,19 @@ function handleFrame(frame) {
 }
 
 let lastLogId = null
+let lastLogActivityTs = Date.now()
+
+// 运行活动看门狗: 浏览器内核偶发挂死(CDP 静默)会让 run 卡住数小时无任何日志,
+// 这里每 60 秒检查一次, running 但超过 15 分钟无任何日志事件时自动终止批次
+setInterval(function () {
+    fetch(API.status).then(function (r) { return r.json() }).then(function (s) {
+        if (s.running !== true) return
+        if (Date.now() - lastLogActivityTs < 15 * 60 * 1000) return
+        lastLogActivityTs = Date.now() // 防止 stop 失败时每分钟重复触发
+        log('WARN', '运行看门狗: 批次已 15 分钟无任何日志活动, 疑似浏览器挂死, 自动停止')
+        fetch(API.stop, { method: 'POST' }).catch(function () {})
+    }).catch(function () {})
+}, 60000)
 
 function connectSSE() {
     if (!API_TOKEN) {
