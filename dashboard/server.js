@@ -216,9 +216,11 @@ function resolveEventEmail(message, entry) {
 // 日志消息中提取邮箱(去掉首尾标点/括号, 如 "(xxx@qq.com)" "xxx@qq.com:")
 function extractEmail(message, fallback) {
     const m = String(message || '').match(/(\S+@\S+)/)
-    const em = String(m ? m[1] : fallback || '')
+    let em = String(m ? m[1] : fallback || '')
         .replace(/[.:,;，。；]+$/, '')
         .replace(/^[<(（【[]+/, '')
+    // 卫生校验: 破损 JSON 行会被贪婪匹配抓出整段文本当"邮箱", 污染账号表
+    if (em && !/^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/i.test(em)) em = ''
     return em || null
 }
 
@@ -696,13 +698,16 @@ let lastLogActivityTs = Date.now()
 // 运行活动看门狗: 浏览器内核偶发挂死(CDP 静默)会让 run 卡住数小时无任何日志,
 // 这里每 60 秒检查一次, running 但超过 15 分钟无任何日志事件时自动终止批次
 setInterval(function () {
-    fetch(API.status).then(function (r) { return r.json() }).then(function (s) {
-        if (s.running !== true) return
-        if (Date.now() - lastLogActivityTs < 15 * 60 * 1000) return
-        lastLogActivityTs = Date.now() // 防止 stop 失败时每分钟重复触发
-        log('WARN', '运行看门狗: 批次已 15 分钟无任何日志活动, 疑似浏览器挂死, 自动停止')
-        fetch(API.stop, { method: 'POST' }).catch(function () {})
-    }).catch(function () {})
+    fetch(API_BASE + '/status', { headers: { Authorization: 'Bearer ' + API_TOKEN } })
+        .then(function (r) { return r.json() })
+        .then(function (s) {
+            if (s.running !== true) return
+            if (Date.now() - lastLogActivityTs < 15 * 60 * 1000) return
+            lastLogActivityTs = Date.now() // 防止 stop 失败时每分钟重复触发
+            log('WARN', '运行看门狗: 批次已 15 分钟无任何日志活动, 疑似浏览器挂死, 自动停止')
+            fetch(API_BASE + '/stop?token=' + encodeURIComponent(API_TOKEN), { method: 'POST' }).catch(function () {})
+        })
+        .catch(function () {})
 }, 60000)
 
 function connectSSE() {
@@ -1231,7 +1236,10 @@ function buildDailySummaryLines() {
     lines.push('今日合计 +' + total + ' · 总余额 ' + bal + ' · 账号 ' + ems.length + ' 个')
     return lines
 }
+// 每日摘要去重标记: 独立文件持久化(state.json 的 loadState 白名单不含此字段, 重启会丢)
+const SUMMARY_SENT_FILE = path.join(path.dirname(STATE_FILE), 'summary-sent.json')
 let dailySummarySentDate = null
+try { dailySummarySentDate = JSON.parse(fs.readFileSync(SUMMARY_SENT_FILE, 'utf8')).date || null } catch (e) {}
 setInterval(() => {
     try {
         const ev = (pushConfig.events || {}).dailySummary
@@ -1241,6 +1249,7 @@ setInterval(() => {
         const d = now.toISOString().slice(0, 10)
         if (hm < '21:30' || dailySummarySentDate === d) return
         dailySummarySentDate = d
+        try { fs.writeFileSync(SUMMARY_SENT_FILE, JSON.stringify({ date: d })) } catch (e) {}
         const lines = buildDailySummaryLines()
         if (pushConfig.dingtalk.enabled && pushConfig.dingtalk.accessToken) {
             const kw = pushConfig.dingtalk.keyword || 'MS-Rewards'
